@@ -1,126 +1,329 @@
 const BASE = "https://api.prod.whoop.com";
-const CALLBACK =
-  "https://trainsmart.m26kv42gjn.workers.dev/callback";
+const CALLBACK = "https://trainsmart.m26kv42gjn.workers.dev/callback";
+const USER = "personal";
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const random = () => b64(crypto.getRandomValues(new Uint8Array(24)))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+
+async function hash(value) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value)));
+}
+
+async function encryptionKey(env) {
+  return crypto.subtle.importKey(
+    "raw", await hash(env.TOKEN_ENCRYPTION_KEY),
+    "AES-GCM", false, ["encrypt", "decrypt"]
+  );
+}
+
+async function encrypt(value, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await encryptionKey(env),
+    enc.encode(value)
+  );
+  return b64(iv) + "." + b64(data);
+}
+
+async function decrypt(value, env) {
+  const [iv, data] = value.split(".");
+  return dec.decode(await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: unb64(iv) },
+    await encryptionKey(env), unb64(data)
+  ));
+}
+
+async function signature(value, env) {
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.TRAINSMART_ACCESS_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false, ["sign"]
+  );
+  return b64(await crypto.subtle.sign("HMAC", key, enc.encode(value)));
+}
+
+function equal(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function cookie(request, name) {
+  const item = (request.headers.get("Cookie") || "")
+    .split(";").map(s => s.trim())
+    .find(s => s.startsWith(name + "="));
+  return item ? item.slice(name.length + 1) : "";
+}
+
+async function authorized(request, env) {
+  const session = cookie(request, "__Host-trainsmart");
+  const [expires, sig] = session.split(".");
+  return Number(expires) > Date.now() &&
+    equal(sig, await signature(expires, env));
+}
+
+function reply(message, status = 200, headers = {}) {
+  return new Response(message, {
+    status,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      ...headers
+    }
+  });
+}
+
+function json(data, status = 200) {
+  return reply(JSON.stringify(data), status, {
+    "Content-Type": "application/json; charset=utf-8"
+  });
+}
+
+async function tokenRequest(params, env) {
+  const res = await fetch(BASE + "/oauth/oauth2/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams({
+      ...params,
+      client_id: env.WHOOP_CLIENT_ID,
+      client_secret: env.WHOOP_CLIENT_SECRET
+    })
+  });
+  if (!res.ok) throw new Error("WHOOP token request failed");
+  return res.json();
+}
+
+async function saveTokens(tokens, env, oldRefresh) {
+  const refresh = tokens.refresh_token || oldRefresh;
+  if (!tokens.access_token || !refresh ||
+      !(Number(tokens.expires_in) > 0)) {
+    throw new Error("Tokens ontbreken");
+  }
+
+  await env.WHOOP_DB.prepare(`
+    INSERT INTO whoop_tokens
+    (user_id, access_token, refresh_token, expires_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+    access_token = excluded.access_token,
+    refresh_token = excluded.refresh_token,
+    expires_at = excluded.expires_at,
+    updated_at = excluded.updated_at
+  `).bind(
+    USER,
+    await encrypt(tokens.access_token, env),
+    await encrypt(refresh, env),
+    Date.now() + Number(tokens.expires_in) * 1000,
+    Date.now()
+  ).run();
+}
+
+async function accessToken(env) {
+  const row = await env.WHOOP_DB.prepare(
+    "SELECT * FROM whoop_tokens WHERE user_id = ?"
+  ).bind(USER).first();
+
+  if (!row) return null;
+
+  if (row.expires_at > Date.now() + 60000) {
+    return decrypt(row.access_token, env);
+  }
+
+  const refresh = await decrypt(row.refresh_token, env);
+  const tokens = await tokenRequest({
+    grant_type: "refresh_token",
+    refresh_token: refresh,
+    scope: "offline"
+  }, env);
+
+  await saveTokens(tokens, env, refresh);
+  return tokens.access_token;
+}
+
+async function whoop(path, token) {
+  const res = await fetch(BASE + path, {
+    headers: { Authorization: "Bearer " + token }
+  });
+  if (!res.ok) throw new Error("WHOOP API request failed");
+  return res.json();
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const path = url.pathname;
 
-    const reply = (message, status = 200) =>
-      new Response(message, {
-        status,
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
-          "Referrer-Policy": "no-referrer",
-          "Set-Cookie": "__Host-whoop_state=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"
+    if (!env.WHOOP_DB ||
+        !env.TOKEN_ENCRYPTION_KEY ||
+        !env.TRAINSMART_ACCESS_KEY ||
+        !env.WHOOP_CLIENT_ID ||
+        !env.WHOOP_CLIENT_SECRET) {
+      return reply("TrainSmart instellingen ontbreken", 500);
+    }
+
+    try {
+      if (path === "/unlock") {
+        if (request.method === "GET") {
+          return reply(`<!doctype html>
+<html lang="nl">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrainSmart toegang</title>
+<body style="background:#101512;color:white;font:18px system-ui;padding:25px">
+<h1>TrainSmart</h1>
+<p>Voer je persoonlijke toegangssleutel in.</p>
+<form method="POST" action="/unlock">
+<input type="password" name="key" required
+style="padding:14px;width:85%;font-size:18px">
+<button style="display:block;margin-top:15px;padding:14px;background:#a6f06a">Inloggen</button>
+</form>
+</body></html>`, 200, {
+            "Content-Type": "text/html; charset=utf-8"
+          });
         }
-      });
 
-    if (url.pathname === "/login") {
-      if (!env.WHOOP_CLIENT_ID || !env.WHOOP_CLIENT_SECRET) {
-        return reply("WHOOP instellingen ontbreken", 500);
+        if (request.method !== "POST") {
+          return reply("Niet toegestaan", 405);
+        }
+
+        if (request.headers.get("Origin") !== url.origin) {
+          return reply("Ongeldig verzoek", 403);
+        }
+
+        const form = await request.formData();
+        const key = String(form.get("key") || "");
+
+        if (!equal(
+          b64(await hash(key)),
+          b64(await hash(env.TRAINSMART_ACCESS_KEY))
+        )) {
+          return reply("Onjuiste toegangssleutel", 403);
+        }
+
+        const expires = String(Date.now() + 86400000 * 7);
+        const session = expires + "." + await signature(expires, env);
+
+        return reply("", 303, {
+          Location: "/login",
+          "Set-Cookie": `__Host-trainsmart=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=604800`
+        });
       }
 
-      const state = Array.from(
-        crypto.getRandomValues(new Uint8Array(6)),
-        b => String.fromCharCode(b)
-      ).join("");
-      const nonce = btoa(state)
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_");
+      if (path === "/login") {
+        if (!await authorized(request, env)) {
+          return reply("", 302, { Location: "/unlock" });
+        }
 
-      const auth = new URL(BASE + "/oauth/oauth2/auth");
+        const nonce = random();
+        const auth = new URL(BASE + "/oauth/oauth2/auth");
 
-      auth.search = new URLSearchParams({
-        response_type: "code",
-        client_id: env.WHOOP_CLIENT_ID,
-        redirect_uri: CALLBACK,
-        scope: "read:recovery read:sleep read:cycles read:workout",
-        state: nonce
-      }).toString();
+        auth.search = new URLSearchParams({
+          response_type: "code",
+          client_id: env.WHOOP_CLIENT_ID,
+          redirect_uri: CALLBACK,
+          scope: "offline read:recovery read:sleep read:cycles read:workout",
+          state: nonce
+        }).toString();
 
-      return new Response(null, {
-        status: 302,
-        headers: {
+        return reply("", 302, {
           Location: auth.toString(),
-          "Cache-Control": "no-store",
           "Set-Cookie": `__Host-whoop_state=${nonce}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`
-        }
-      });
-    }
-
-    if (url.pathname === "/callback") {
-      const code = url.searchParams.get("code");
-      const state = url.searchParams.get("state");
-
-      const saved = (request.headers.get("Cookie") || "")
-        .split(";")
-        .map(c => c.trim())
-        .find(c => c.startsWith("__Host-whoop_state="))
-        ?.split("=")[1];
-
-      if (!code || !state || !saved || state !== saved) {
-        return reply("WHOOP login ongeldig. Start opnieuw via /login.", 400);
+        });
       }
 
-      try {
-        const response = await fetch(
-          BASE + "/oauth/oauth2/token",
+      if (path === "/callback") {
+        if (!await authorized(request, env)) {
+          return reply("Geen toegang. Start opnieuw via /unlock.", 403);
+        }
+
+        const code = url.searchParams.get("code");
+        const state = url.searchParams.get("state");
+        const saved = cookie(request, "__Host-whoop_state");
+
+        if (!code || !equal(state, saved)) {
+          return reply("Ongeldige WHOOP login", 400);
+        }
+
+        const tokens = await tokenRequest({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: CALLBACK
+        }, env);
+
+        await saveTokens(tokens, env);
+
+        return reply(
+          "TrainSmart succesvol verbonden met WHOOP! Tokens versleuteld opgeslagen.",
+          200,
           {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/x-www-form-urlencoded"
-            },
-            body: new URLSearchParams({
-              grant_type: "authorization_code",
-              code,
-              client_id: env.WHOOP_CLIENT_ID,
-              client_secret: env.WHOOP_CLIENT_SECRET,
-              redirect_uri: CALLBACK
-            })
+            "Set-Cookie": "__Host-whoop_state=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"
           }
         );
-
-        if (!response.ok) {
-          return reply("WHOOP token fout: " + response.status, 502);
-        }
-
-        const tokens = await response.json();
-
-        if (!tokens.access_token) {
-          return reply("Geen toegangstoken ontvangen", 502);
-        }
-
-        const recovery = await fetch(
-          BASE + "/developer/v2/recovery?limit=1",
-          {
-            headers: {
-              Authorization: "Bearer " + tokens.access_token
-            }
-          }
-        );
-
-        if (!recovery.ok) {
-          return reply("WHOOP verbonden, maar data ophalen mislukt: " + recovery.status, 502);
-        }
-
-        return reply("TrainSmart succesvol verbonden met WHOOP! Recovery API werkt.");
-
-      } catch {
-        return reply("Verbinding met WHOOP mislukt. Probeer opnieuw.", 502);
       }
-    }
 
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
+      if (path === "/api/whoop") {
+        if (!await authorized(request, env)) {
+          return json({ error: "Geen toegang" }, 401);
+        }
 
-    return Response.redirect(
-      "https://sanderbiemans2000.github.io/Trainsmart/",
-      302
-    );
+        if (request.method !== "GET") {
+          return json({ error: "Niet toegestaan" }, 405);
+        }
+
+        const token = await accessToken(env);
+
+        if (!token) {
+          return json({ error: "WHOOP nog niet verbonden" }, 409);
+        }
+
+        const [recovery, sleep] = await Promise.all([
+          whoop("/developer/v2/recovery?limit=1", token),
+          whoop("/developer/v2/activity/sleep?limit=1", token)
+        ]);
+
+        const r = recovery.records?.[0];
+        const s = sleep.records?.[0];
+
+        return json({
+          connected: true,
+          recovery: r?.score?.recovery_score ?? null,
+          hrv: r?.score?.hrv_rmssd_milli ?? null,
+          restingHeartRate: r?.score?.resting_heart_rate ?? null,
+          sleep: s?.score?.sleep_performance_percentage ?? null,
+          recoveryUpdatedAt: r?.updated_at ?? null,
+          sleepUpdatedAt: s?.updated_at ?? null
+        });
+      }
+
+      if (path.startsWith("/api/")) {
+        return json({ error: "Onbekende route" }, 404);
+      }
+
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+
+      return Response.redirect(
+        "https://sanderbiemans2000.github.io/Trainsmart/",
+        302
+      );
+
+    } catch {
+      return reply(
+        "TrainSmart: verbinding of opslag mislukt. Controleer de instellingen of verbind WHOOP opnieuw.",
+        502
+      );
+    }
   }
 };
-
-
