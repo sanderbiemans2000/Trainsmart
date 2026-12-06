@@ -1,0 +1,9 @@
+{
+  "name": "TrainSmart",
+  "short_name": "TrainSmart",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#101512",
+  "theme_color": "#101512",
+  "icons": []
+}

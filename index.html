@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101512">
+<title>TrainSmart</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#101512;--panel:#1b241e;--muted:#aab8ad;--green:#a6f06a;--line:#344238}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#17221a,#0d110f 55%);color:#f3f7f2;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:620px;margin:auto;padding:22px 18px 48px}.top{display:flex;justify-content:space-between;align-items:center;margin:8px 0 24px}
+.logo{font-size:13px;letter-spacing:2px;color:var(--green);font-weight:800}.tag{font-size:11px;color:#d9e8dc;border:1px solid var(--line);border-radius:20px;padding:7px 10px}
+h1{font-size:34px;line-height:1.05;margin:8px 0}.sub{color:var(--muted);line-height:1.5;margin:10px 0 22px}
+.card{background:rgba(27,36,30,.94);border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 12px 35px #0003}
+.eyebrow{font-size:11px;letter-spacing:1.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
+.scoreline{display:flex;align-items:center;gap:18px;margin-top:12px}.score{font-size:54px;font-weight:800;letter-spacing:-3px}.score small{font-size:17px;color:var(--muted);letter-spacing:0}
+.status{font-size:14px;color:var(--green);font-weight:700}.hint{font-size:13px;color:var(--muted);line-height:1.45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.metric{background:#121a15;border-radius:14px;padding:13px}.metric b{display:block;font-size:23px;margin-top:6px}
+label{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin:17px 0 8px;color:#e5eee7}
+input[type=range]{width:100%;accent-color:var(--green)}input[type=time],select{background:#121a15;color:white;border:1px solid var(--line);border-radius:10px;padding:11px;font-size:16px;width:100%}
+button{border:0;border-radius:13px;background:var(--green);color:#152014;font-weight:800;padding:14px 18px;font-size:15px;width:100%;margin-top:14px}
+.advice{font-size:20px;font-weight:750;line-height:1.35;margin:10px 0}.green{color:var(--green)}
+.days{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.day{background:#121a15;border:1px solid var(--line);padding:9px 11px;border-radius:11px;font-size:13px}
+.foot{font-size:12px;color:var(--muted);line-height:1.5;margin:22px 4px}.notice{border-left:3px solid var(--green);padding:10px 12px;background:#18231b;border-radius:8px;font-size:13px;line-height:1.45;color:#d9e8dc}
+</style>
+</head>
+<body><main>
+<div class="top"><div class="logo">TRAINSMART</div><div class="tag">IPHONE · BETA</div></div>
+<h1>Train slim.<br><span class="green">Herstel beter.</span></h1>
+<p class="sub">Jouw dagelijkse trainingsadvies op basis van herstel, slaap en HRV.</p>
+<div class="card">
+ <div class="eyebrow">Dagelijkse readiness</div>
+ <div class="scoreline"><div class="score" id="readiness">80<small>/100</small></div><div><div class="status" id="status">GOEDE DAG OM TE TRAINEN</div><div class="hint" id="summary">Je kunt waarschijnlijk een stevige krachttraining aan.</div></div></div>
+ <div class="grid" style="margin-top:18px">
+  <div class="metric"><span class="eyebrow">Slaap</span><b id="sleepOut">85%</b><span class="hint">Slaapscore</span></div>
+  <div class="metric"><span class="eyebrow">HRV</span><b id="hrvOut">62 ms</b><span class="hint">HRV (RMSSD)</span></div>
+ </div>
+</div>
+<div class="card">
+ <div class="eyebrow">Jouw gegevens van vandaag</div>
+ <div class="notice">Voorlopig demo-/handmatige invoer. Er is nog geen verbinding met je WHOOP-account.</div>
+ <label for="recovery">Recovery <strong id="recoveryVal">80%</strong></label><input id="recovery" type="range" min="1" max="100" value="80">
+ <label for="sleep">Slaapscore <strong id="sleepVal">85%</strong></label><input id="sleep" type="range" min="1" max="100" value="85">
+ <label for="hrv">HRV <strong id="hrvVal">62 ms</strong></label><input id="hrv" type="range" min="10" max="120" value="62">
+ <label for="training">Trainingstype</label><select id="training"><option>Krachttraining</option><option>Conditie</option><option>Actief herstel</option></select>
+ <label for="time">Voorkeurstijd</label><input id="time" type="time" value="18:00">
+ <button id="update">Bereken mijn advies</button>
+</div>
+<div class="card">
+ <div class="eyebrow">Advies voor vandaag</div>
+ <div class="advice" id="advice">Plan je krachttraining rond 18:00.</div>
+ <p class="hint" id="detail">Met je huidige waarden lijkt een normale trainingsprikkel passend. Bouw rustig op en luister naar je lichaam.</p>
+</div>
+<div class="card">
+ <div class="eyebrow">Jouw vaste trainingsweek</div>
+ <p style="margin:10px 0 0;font-weight:700">4 trainingsdagen · krachttraining</p>
+ <div class="days"><span class="day">MA · Trainen</span><span class="day">DI · Rust</span><span class="day">WO · Trainen</span><span class="day">DO · Rust</span><span class="day">VR · Trainen</span><span class="day">ZA · Trainen</span><span class="day">ZO · Rust</span></div>
+</div>
+<div class="foot">TrainSmart is een trainingshulpmiddel, geen medisch advies. HRV verschilt per persoon; vergelijk vooral met je eigen trend. Bij ziekte, pijn of ongebruikelijke vermoeidheid: kies rust of vraag professioneel advies.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function calculate(){
+ const r=+$('recovery').value,s=+$('sleep').value,h=+$('hrv').value;
+ // Transparent demo heuristic: Recovery weighted most; HRV is a neutralized illustrative input.
+ const score=Math.round(r*.55+s*.30+Math.min(100,Math.max(0,(h-20)/.7))*.15);
+ $('readiness').innerHTML=score+'<small>/100</small>';
+ $('recoveryVal').textContent=r+'%';$('sleepVal').textContent=s+'%';$('hrvVal').textContent=h+' ms';
+ $('sleepOut').textContent=s+'%';$('hrvOut').textContent=h+' ms';
+ let title,summary,detail;
+ if(score>=75){title='GOEDE DAG OM TE TRAINEN';summary='Je waarden wijzen op ruimte voor een normale trainingsprikkel.';detail='Houd je geplande krachttraining aan. Werk met goede techniek en verhoog het gewicht alleen als de warming-up goed voelt.'}
+ else if(score>=50){title='TRAIN OP GEVOEL';summary='Een iets lichtere sessie kan vandaag verstandiger zijn.';detail='Verlaag eventueel het volume of de intensiteit. Neem langere pauzes en stop als je ongewoon moe of niet fit bent.'}
+ else{title='KIES VOOR HERSTEL';summary='Je herstelindicatoren zijn vandaag relatief laag.';detail='Overweeg rust, wandelen of mobiliteit in plaats van zware krachttraining. Kijk ook naar je klachten en hoe je je voelt.'}
+ $('status').textContent=title;$('summary').textContent=summary;
+ const t=$('time').value||'18:00',kind=$('training').value;
+ $('advice').textContent=score>=75?'Plan je '+kind.toLowerCase()+' rond '+t+'.':score>=50?'Maak rond '+t+' een lichtere '+kind.toLowerCase()+'-sessie.':'Sla zware training vandaag over en kies herstel.';
+ $('detail').textContent=detail;
+}
+['recovery','sleep','hrv','training','time'].forEach(id=>$(id).addEventListener('input',calculate));
+$('update').addEventListener('click',calculate);calculate();
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
