@@ -3,3 +3,8 @@ main = "worker.js"
 compatibility_date = "2026-12-06"
 workers_dev = true
 keep_vars = true
+
+[[d1_databases]]
+binding = "WHOOP_DB"
+database_name = "trainsmart-db"
+database_id = "a0e23e1d-3761-4222-89c1-084270f80c90"
