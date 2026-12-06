@@ -101,12 +101,17 @@ async function tokenRequest(params, env) {
       client_secret: env.WHOOP_CLIENT_SECRET
     })
   });
-  if (!res.ok) throw new Error("WHOOP token request failed");
+
+  if (!res.ok) {
+    throw new Error("WHOOP token request failed");
+  }
+
   return res.json();
 }
 
 async function saveTokens(tokens, env, oldRefresh) {
   const refresh = tokens.refresh_token || oldRefresh;
+
   if (!tokens.access_token || !refresh ||
       !(Number(tokens.expires_in) > 0)) {
     throw new Error("Tokens ontbreken");
@@ -142,6 +147,7 @@ async function accessToken(env) {
   }
 
   const refresh = await decrypt(row.refresh_token, env);
+
   const tokens = await tokenRequest({
     grant_type: "refresh_token",
     refresh_token: refresh,
@@ -149,14 +155,21 @@ async function accessToken(env) {
   }, env);
 
   await saveTokens(tokens, env, refresh);
+
   return tokens.access_token;
 }
 
 async function whoop(path, token) {
   const res = await fetch(BASE + path, {
-    headers: { Authorization: "Bearer " + token }
+    headers: {
+      Authorization: "Bearer " + token
+    }
   });
-  if (!res.ok) throw new Error("WHOOP API request failed");
+
+  if (!res.ok) {
+    throw new Error("WHOOP API request failed");
+  }
+
   return res.json();
 }
 
@@ -178,17 +191,52 @@ export default {
         if (request.method === "GET") {
           return reply(`<!doctype html>
 <html lang="nl">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TrainSmart toegang</title>
-<body style="background:#101512;color:white;font:18px system-ui;padding:25px">
+<style>
+*{box-sizing:border-box}
+body{
+  background:#101512;
+  color:#f4f7f4;
+  font:18px system-ui;
+  padding:25px;
+  max-width:620px;
+  margin:auto
+}
+h1{font-size:36px}
+input{
+  width:100%;
+  padding:16px;
+  font-size:18px;
+  border-radius:12px;
+  border:1px solid #455449;
+  background:#1b241e;
+  color:white
+}
+button{
+  width:100%;
+  margin-top:15px;
+  padding:16px;
+  border:0;
+  border-radius:12px;
+  background:#a6f06a;
+  color:#101512;
+  font-size:18px;
+  font-weight:bold
+}
+</style>
+<body>
 <h1>TrainSmart</h1>
 <p>Voer je persoonlijke toegangssleutel in.</p>
 <form method="POST" action="/unlock">
 <input type="password" name="key" required
-style="padding:14px;width:85%;font-size:18px">
-<button style="display:block;margin-top:15px;padding:14px;background:#a6f06a">Inloggen</button>
+placeholder="Toegangssleutel"
+autocomplete="current-password">
+<button type="submit">Inloggen</button>
 </form>
-</body></html>`, 200, {
+</body>
+</html>`, 200, {
             "Content-Type": "text/html; charset=utf-8"
           });
         }
@@ -199,9 +247,9 @@ style="padding:14px;width:85%;font-size:18px">
 
         const origin = request.headers.get("Origin");
 
-if (origin && origin !== url.origin) {
-  return reply("Ongeldig verzoek", 403);
-}
+        if (origin && origin !== url.origin) {
+          return reply("Ongeldig verzoek", 403);
+        }
 
         const form = await request.formData();
         const key = String(form.get("key") || "");
@@ -224,7 +272,9 @@ if (origin && origin !== url.origin) {
 
       if (path === "/login") {
         if (!await authorized(request, env)) {
-          return reply("", 302, { Location: "/unlock" });
+          return reply("", 302, {
+            Location: "/unlock"
+          });
         }
 
         const nonce = random();
@@ -286,7 +336,9 @@ if (origin && origin !== url.origin) {
         const token = await accessToken(env);
 
         if (!token) {
-          return json({ error: "WHOOP nog niet verbonden" }, 409);
+          return json({
+            error: "WHOOP nog niet verbonden"
+          }, 409);
         }
 
         const [recovery, sleep] = await Promise.all([
@@ -309,7 +361,9 @@ if (origin && origin !== url.origin) {
       }
 
       if (path.startsWith("/api/")) {
-        return json({ error: "Onbekende route" }, 404);
+        return json({
+          error: "Onbekende route"
+        }, 404);
       }
 
       if (env.ASSETS) {
