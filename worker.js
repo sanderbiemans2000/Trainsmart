@@ -197,9 +197,11 @@ style="padding:14px;width:85%;font-size:18px">
           return reply("Niet toegestaan", 405);
         }
 
-        if (request.headers.get("Origin") !== url.origin) {
-          return reply("Ongeldig verzoek", 403);
-        }
+        const origin = request.headers.get("Origin");
+
+if (origin && origin !== url.origin) {
+  return reply("Ongeldig verzoek", 403);
+}
 
         const form = await request.formData();
         const key = String(form.get("key") || "");
